@@ -350,8 +350,11 @@ function launchboxIndex(progress, signal) {
 async function launchboxIndex0(progress, signal) {
   const idxFile = path.join(cacheDir, 'launchbox-index.json');
   { const m = shardMeta() || (isFile(idxFile) ? await splitShards() : null);
-    if (m && m.v === IDX_V && Date.now() - m.at < IDX_DAYS * 864e5 && ALL_PLATS().every(p => m.plats.includes(p))) { const x = path.join(cacheDir, 'Metadata.xml'); if (isFile(x)) removeXml(x); return lazyIndex(m); } }
-  try { const c = JSON.parse(fs.readFileSync(idxFile, 'utf8')); if (c.v === IDX_V && Date.now() - c.at < IDX_DAYS * 864e5 && ALL_PLATS().every(p => Array.isArray(c.games[p]))) { const x = path.join(cacheDir, 'Metadata.xml'); if (isFile(x)) removeXml(x); return c; } if (c.v === IDX_V) log('LaunchBox: index is missing a platform, rebuilding'); else log('LaunchBox: index format changed, rebuilding'); } catch {}
+    if (m && m.v === IDX_V && Date.now() - m.at < IDX_DAYS * 864e5 && ALL_PLATS().every(p => m.plats.includes(p))) { const x = path.join(cacheDir, 'Metadata.xml'); if (isFile(x)) removeXml(x); return lazyIndex(m); }
+    // ((T)rustyShelf) the split's own details already say why it won't do. The whole index (130 MB) is only read below when
+    // there's no split: reading it here just to say the same thing froze the shelf for over a second before every rebuild
+    if (m) log(m.v !== IDX_V ? 'LaunchBox: index format changed, rebuilding' : ALL_PLATS().every(p => m.plats.includes(p)) ? 'LaunchBox: index is over ' + IDX_DAYS + ' days old, rebuilding' : 'LaunchBox: index is missing a platform, rebuilding');
+    else try { const c = JSON.parse(fs.readFileSync(idxFile, 'utf8')); if (c.v === IDX_V && Date.now() - c.at < IDX_DAYS * 864e5 && ALL_PLATS().every(p => Array.isArray(c.games[p]))) { const x = path.join(cacheDir, 'Metadata.xml'); if (isFile(x)) removeXml(x); return c; } if (c.v === IDX_V) log('LaunchBox: index is missing a platform, rebuilding'); else log('LaunchBox: index format changed, rebuilding'); } catch {} }
   const zip = path.join(cacheDir, 'Metadata.zip');
   const xml = path.join(cacheDir, 'Metadata.xml');
   if (isFile(xml) && Date.now() - fs.statSync(xml).mtimeMs < 30 * 864e5) { if (xmlWhole(xml)) return finishIndex(xml, idxFile, progress, signal); log('LaunchBox: Metadata.xml is cut off, downloading it again'); } // (beta.10: a cut-off one isn't trusted)
