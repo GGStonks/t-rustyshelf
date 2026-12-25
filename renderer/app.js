@@ -523,7 +523,7 @@ function place(s,i,win,inv){
   if(ANDROID)glareAndroid(s,ad,sg,x,ry);
   else if(ad<=3||!s.glareFar){s.glareFar=ad>3;s.glare.style.transform=`translateX(${((-ry/110-x/(bw*7))*83.25).toFixed(1)}%)`} // far cases keep theirs: saves ~25 transitions per move
   if(!s.drawn){s.drawn=true;queueCover(s,s.g,ad)}
-  if(d!==0)s.box.style.transform="";
+  if(d!==0){s.box.style.transform="";clearTimeout(s.el._sbT);s.el.classList.remove("showback")}
 }
 // Android: build the missing invisible cases at the ends of the window, and take down the ones left far behind, one case
 // per task, nearest first, each after a frame has been drawn (rAF, then a task): never inside the step that moved the shelf
@@ -633,7 +633,18 @@ function spinSettle(){
   const k=Math.round(spinT/360)*360;spin-=k;spinT-=k; // keep both near zero, same frame of reference
   const side=norm===90||norm===270;spinEase();if(side)sfx.flip();return side; // tells a mouse drag the flip sound already played
 }
-function applyRotation(){const s=slots[sel];if(s){s.box.style.transform=`rotateY(${(flipped?180:0)+spin}deg)`;s.el.classList.toggle("flipped",flipped)}}
+/* (upstream beta.14, the case flickered (its back drawn over its front) as Details opened) Details' small turn is part of this
+   same transform, not a separate CSS `rotate` on top of it: the two together made Chromium flatten the 3D case for a frame.
+   18°, not 9°: with the case left of centre, 9° left one side nearly edge-on, which Chromium kept dropping and redrawing */
+const caseTurn=()=>(flipped?180:0)+spin+(!ANDROID&&mode==="details"?18:0); // (!ANDROID: DV2 is defined further down)
+function applyRotation(){const s=slots[sel];if(s){s.box.style.transform=`rotateY(${caseTurn()}deg)`;s.el.classList.toggle("flipped",flipped);if(!ANDROID)showBack(s.el,flipped||spin!==0)}}
+/* a case's back is only drawn while the case is turned (details2.css .showback): its art is made at the first flip
+   (ensureBack), so until then it's a plain blue panel that flashed beside the case. It goes again once the turn back to the
+   front has finished (.75 s) */
+function showBack(el,on){clearTimeout(el._sbT);if(on)el.classList.add("showback");else if(el.classList.contains("showback"))el._sbT=setTimeout(()=>el.classList.remove("showback"),800)}
+/* Details opens on one of two steady poses, the front or the back turned 18°: a case left at an in-between angle with the
+   stick settles to the nearer one (any other angle can leave a face nearly edge-on) */
+function dvPose(){const a=((((flipped?180:0)+spin)%360)+360)%360;flipped=a>90&&a<270;if(flipped)ensureBack();spin=0;spinT=0;cancelAnimationFrame(spinRaf);spinRaf=0;const b=slots[sel];if(b)b.box.classList.remove("free")}
 let landT;
 function landSel(){
   clearTimeout(landT);if(landSel.prev&&landSel.prev.el)landSel.prev.el.classList.remove("landed");landSel.prev=slots[sel];const s=slots[sel];if(!s)return;
@@ -889,7 +900,7 @@ let shelfMovedAt=-1e9;window.BS_BUSY=()=>performance.now()-shelfMovedAt<1500;win
 function go(i){const n=slots.length;i=Math.max(0,Math.min(n-1,i));if(i===sel)return false;shelfMovedAt=performance.now();const dir=i>sel?1:-1;const prev=slots[sel];if(prev)prev.box.classList.remove("free");sel=i;flipped=false;spin=0;spinT=0;cancelAnimationFrame(spinRaf);spinRaf=0;layout();sfx.tick(dir);if(ANDROID){clearTimeout(go.saveT);go.saveT=setTimeout(save,700)}else save();return true} /* Android: the place is written once you stop, not on every step of a held stick */
 if(ANDROID)addEventListener("visibilitychange",()=>{if(document.hidden&&go.saveT){clearTimeout(go.saveT);go.saveT=0;save()}}); // a game launched straight after a step: written as (T)rustyShelf goes to the back
 const move=d=>{if(mode!=="browse"&&mode!=="details")return;if(!go(sel+d)&&d)bump(d)};
-function bump(d){const s=slots[sel];if(!s)return;s.box.style.transform=`translateX(${d*10}px) rotateY(${(flipped?180:0)+spin}deg)`;setTimeout(applyRotation,120)} /* +spin: a box turned to its spine stays turned during the nudge */
+function bump(d){const s=slots[sel];if(!s)return;s.box.style.transform=`translateX(${d*10}px) rotateY(${caseTurn()}deg)`;setTimeout(applyRotation,120)} /* +spin: a box turned to its spine stays turned during the nudge */
 const skip=d=>{if(mode==="browse")go(sel+d*5)};
 function letter(dir){
   if(mode!=="browse"||!cur()||!cur().items.length)return;const gs=cur().items;
@@ -1086,7 +1097,7 @@ function openDetails(){if(mode!=="browse"||!curGame()||emptyShelf())return;uiCru
   // (beta.7) the shelf's own preview already playing for this game carries straight on behind Details (no restart)
   {const g=curGame(),k=String(g.id!=null?g.id:g.title);if(PV&&PV.bkey===k&&app.classList.contains("pv-on")){const v=$("pvBack");clearTimeout(PV.bt);PV.bkey="";PV.key=k;PV.r={type:"file",url:v.currentSrc||v.src};app.classList.add("pv-det")}}
   PV.openAt=performance.now(); // (beta.9: opening Details looks for the trailer at once; the rest delay is for moving between games in it)
-  mode="details";fillDetails();
+  mode="details";fillDetails();if(DV2){dvPose();applyRotation()}
   // (the shelf's own preview carries on in Overview's box, from where it was, with this game's fan art behind the case)
   if(!ANDROID&&PV.key&&PV.r&&dTabNow()===MEDIA_TAB){const t0=$("pvBack").currentTime||0,dv=$("dVideo"),k0=PV.key;pvBoxStart(k0);dArtOn(curGame(),k0);const u0=dv.getAttribute("src");
     if(t0>0&&u0)dv.addEventListener("loadedmetadata",()=>{try{if(PV.key===k0&&dv.getAttribute("src")===u0&&t0<dv.duration-.5)dv.currentTime=t0}catch{}},{once:true})} /* (only for that same video: not a later game's) */$("details").scrollTop=0;app.classList.add("details-open");$("details").setAttribute("aria-hidden","false");play_("panel");padSet($("details"),$("dPlay"));renderHints()}
@@ -1349,7 +1360,7 @@ setTimeout(()=>wnCheck(),5000);
 // anything that takes over the screen (Settings, the quick menu, a game starting, the museum) ends both
 function pvGuard(){if(!PV)return;if(PV.key&&(mode!=="details"||document.querySelector("#setup.on, #settings.on")))pvStop();if(PV.bkey&&mode!=="browse")pvBackStop()}
 addEventListener("blur",()=>{if(PV.yt&&api.previewYtMove)api.previewYtMove(null,false)});addEventListener("focus",()=>{if(PV.yt&&api.previewYtMove){const rc=pvRect();api.previewYtMove(rc,!!rc)}});
-function closeDetails(silent){if(mode!=="details")return;dMenuClose(true);pvStop();app.classList.remove("pv-on");padSet($("details"),null);mode="browse";app.classList.remove("details-open");$("details").setAttribute("aria-hidden","true");renderHints();if(!silent)sfx.back()}
+function closeDetails(silent){if(mode!=="details")return;dMenuClose(true);pvStop();app.classList.remove("pv-on");padSet($("details"),null);mode="browse";if(DV2)applyRotation();app.classList.remove("details-open");$("details").setAttribute("aria-hidden","true");renderHints();if(!silent)sfx.back()}
 
 /* ---------- Switch 2: which build ---------- */
 // People keep several Eglantine forks (a game can run better in one than another): Play on a Switch 2 game asks which
@@ -2631,7 +2642,9 @@ function qsHints(){if(!qsEl)return;const pad=showPad(),G=(p,k)=>pad?glyph(p):`<s
 function qmPrewarm(n=0){if(qmPrewarm.done||/[?&]noqmwarm\b/.test(location.search)||window.__bisectNoQmWarm)return;const busy=qm.open||mode!=="browse"||sysBusy()||(window.BS_BUSY&&BS_BUSY())||document.hidden;
   if(busy){if(n<6)setTimeout(()=>qmPrewarm(n+1),2000);return}qmPrewarm.done=true;
   try{qsBuild();qm.sub=null;qm.pv=null;qsRender()}catch(e){return}app.classList.add("qm-warm");
-  requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>app.classList.remove("qm-warm"))))}
+  /* (upstream beta.12) back to hidden with no slide: leaving qm-warm ran the panel's .55 s slide-out at full opacity, so a moment
+     after start-up the whole quick menu was seen sliding away. qm-cool holds it hidden for two frames */
+  requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{app.classList.add("qm-cool");app.classList.remove("qm-warm");requestAnimationFrame(()=>requestAnimationFrame(()=>app.classList.remove("qm-cool")))})))}
 function qmOpen(){if(qm.open||(mode!=="browse"&&mode!=="details")||sysBusy())return;uiCrumb("Quick menu");qsBuild();raPrefetch(curGame());detailsBack=mode==="details"?curGame():null;if(mode==="details")closeDetails(true); /* (beta.10) back out of the menu: Details again */
   qm.open=true;qm.sub=null;qm.pv=null;qm.ac=0;qsEl.querySelector(".qm-scroll").scrollTop=0;if(!ANDROID||qm.sig!==qsSig())qsRender(); /* Android: rows already built for this game and these settings (qsFreshSoon) are kept: the press only moves the highlight and slides the panel in */qm.r=qm.rows.findIndex(x=>x.r.id===(ANDROID?"mus":"vol"));if(qm.r<0)qm.r=0; /* (Android 0.3.2: the highlight starts on the top three) */
   // Android: the menu's own rows are measured (qsPaint reads their offsetTop) before the page-wide qm-open class goes on.
