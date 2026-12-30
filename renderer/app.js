@@ -667,7 +667,9 @@ function metaFor(g){
   if(g.kind==="setup")return [`No ${s?s.name+" ":""}games yet`,`${okWord()} opens ${s?s.name:"its"} settings to add a games folder`];
   if(g.kind==="random")return g.pick?["Surprise pick",(g.pick.sh||shelves[g.pick.shelf]).name,rerollWord()]:["Shuffle","Lands on a random game"];
   if(g.kind==="app")return ["Streaming app"];
-  if(g.kind==="steam")return [PC_SRC[g.source]||"Steam",g.installed===false?"Not installed":g.minutes?`${(g.minutes/60).toFixed(1)} h played`:"Not played yet",showSize()?fmtSize(g.sizeBytes):""].filter(Boolean);
+  if(g.kind==="steam"){const h=histOf(g); /* custom games ("custom-…") and Quiver / GOG / folder games carry no g.minutes of their own: their time and last play are in the history (HIST), under the very id Details' "Your play" reads */
+    const played=g.installed===false?"Not installed":g.minutes?`${(g.minutes/60).toFixed(1)} h played`:h&&h.ms?fmtPlay(h.ms)+" played"+(h.last?" · last played "+fmtDay(h.last/1000):""):h&&h.last?"last played "+fmtDay(h.last/1000):"Not played yet";
+    return [PC_SRC[g.source]||"Steam",played,showSize()?fmtSize(g.sizeBytes):""].filter(Boolean);}
   const r=raFor(g);
   return [g.region,g.ext&&g.ext.toUpperCase(),showSize()?fmtSize(g.sizeBytes):"",g.discs&&g.discs.length>1?`${g.discs.length} discs`:"",hasManual(g)?"Manual":"",r?(r.mastered==="mastered"?"★ Mastered":`★ ${r.earned}/${r.total}`):""].filter(Boolean);
 }
